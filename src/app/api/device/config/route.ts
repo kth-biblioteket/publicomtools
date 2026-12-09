@@ -33,8 +33,11 @@ export const GET = withCors(async function get(request: Request) {
   const values = await getEffectiveConfig(host, origin);
   if (!values) return Response.json({ error: "unknown host" }, { status: 404 });
 
-  // Admin jämför med senaste ändring för att visa "väntar på omstart".
-  await db.computer.update({ where: { host }, data: { configFetchedAt: new Date() } });
+  // Admin jämför med senaste ändring för att visa "väntar på omstart". Skyltarnas
+  // minutvisa kontroll (watch=1) jämför bara versionen och ska inte räknas som en
+  // hämtning, annars försvinner "väntar" innan skylten har tillämpat ändringen.
+  if (url.searchParams.get("watch") !== "1")
+    await db.computer.update({ where: { host }, data: { configFetchedAt: new Date() } });
 
   if (url.searchParams.get("format") === "json" || (request.headers.get("accept") ?? "").includes("application/json"))
     return Response.json({ values, version: values.PUBLICOM_CONFIG_VERSION }, { headers: { "Cache-Control": "no-store" } });
