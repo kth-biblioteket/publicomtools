@@ -84,7 +84,38 @@ export const heartbeatSchema = z.object({
       windowSeconds: z.number().int().min(1).max(86_400),
       sshFailed: z.number().int().min(0).max(100_000),
       suFailed: z.number().int().min(0).max(100_000),
-      sshLogins: z.array(z.string().max(200)).max(10).default([]),
+      sshLogins: z.array(z.string().max(200)).max(10).default([]).catch([]),
+      /**
+       * publicom be5539a: failed SSH logins per source address, most first (at most 10). users =
+       * the user names tried, only real accounts on the computer or common attack names; anything
+       * else arrives as "(annat)", because people sometimes type their password as the user name.
+       * Never try to recover or show the original. last = the latest attempt (epoch seconds).
+       */
+      sshFailedFrom: z
+        .array(
+          z.object({
+            addr: z.string().regex(/^[0-9a-fA-F:.]{2,64}$/),
+            n: z.number().int().min(0).max(100_000),
+            users: z.array(z.string().max(64)).max(5).default([]),
+            last: z.number().int().positive().optional(),
+          }),
+        )
+        .max(10)
+        .optional()
+        .catch(undefined),
+      /** publicom be5539a: failed su attempts: who ran su (ruser), the account tried, the terminal */
+      suFailedBy: z
+        .array(
+          z.object({
+            user: z.string().max(64),
+            target: z.string().max(64),
+            tty: z.string().max(64).default(""),
+            n: z.number().int().min(0).max(100_000),
+          }),
+        )
+        .max(5)
+        .optional()
+        .catch(undefined),
     })
     .optional()
     .catch(undefined),

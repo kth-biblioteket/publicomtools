@@ -14,6 +14,8 @@ import {
   SSH_FAILED_LIMIT,
   SU_FAILED_LIMIT,
 } from "@/lib/status";
+import Link from "next/link";
+import { FailedFromTable, FailedSuTable } from "@/components/security/failed-tables";
 import { DeleteComputer } from "./delete-computer";
 import { Enrollment } from "./enrollment";
 
@@ -210,6 +212,27 @@ export default async function ComputerTechPage({ params }: PageProps<"/computers
       </div>
 
       {memoryPoints.length > 1 && <MemoryTrend points={memoryPoints} totalMb={s?.memTotalMb} />}
+
+      {c.security && (c.security.from.length > 0 || c.security.su.length > 0) && (
+        <section className={CARD}>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-base font-extrabold">Misslyckade inloggningar senaste {SECURITY_WINDOW_HOURS} timmarna</h2>
+            <Link href="/security" className="text-[13px] font-semibold text-kth-blue">Alla datorer och text till IT</Link>
+          </div>
+          {c.security.from.length > 0 && (
+            <>
+              <h3 className="mt-4 text-sm font-bold">SSH, per adress</h3>
+              <div className="mt-1"><FailedFromTable rows={c.security.from} /></div>
+            </>
+          )}
+          {c.security.su.length > 0 && (
+            <>
+              <h3 className="mt-5 text-sm font-bold">su</h3>
+              <div className="mt-1"><FailedSuTable rows={c.security.su} /></div>
+            </>
+          )}
+        </section>
+      )}
 
       {s?.events && s.events.length > 0 && (
         <section className={CARD}>

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { BookIcon, ChartIcon, HistoryIcon, ImageIcon, LayersIcon, MenuIcon, MonitorIcon, SlidersIcon, UsersIcon, XIcon } from "@/components/ui/icons";
+import { BookIcon, ChartIcon, HistoryIcon, ImageIcon, LayersIcon, MenuIcon, MonitorIcon, ShieldIcon, SlidersIcon, UsersIcon, XIcon } from "@/components/ui/icons";
 import { PAGE_PAD } from "@/components/ui/page-header";
 import kthLogo from "@/components/ui/kth-logo-blue.svg";
 import { ROLE_LABEL, type Role } from "@/lib/roles";
@@ -25,6 +25,7 @@ const IT: NavItem[] = [
     match: (p) => p.startsWith("/config/base") || p.startsWith("/config/history/base") || p.startsWith("/config/android-home"),
   },
   { href: "/catalog", label: "Inställningskatalog", icon: <BookIcon />, match: (p) => p.startsWith("/catalog") },
+  { href: "/security", label: "Säkerhet", icon: <ShieldIcon />, match: (p) => p.startsWith("/security") },
   { href: "/guests", label: "Gästsessioner", icon: <UsersIcon />, match: (p) => p.startsWith("/guests") },
 ];
 
