@@ -19,11 +19,74 @@ export type ComputerRow = {
   profile: string | null;
   health: Health;
   seen: string;
+  /** Last report (ms), null if the device never reported */
+  seenAt: number | null;
   problems: string[];
   configState: ConfigState;
 };
 
 type Filter = "all" | "action" | "offline" | "warning" | "pending";
+
+/** Sorting: null = the server's order (needs action first, then host name) */
+type SortKey = "name" | "type" | "status" | "profile" | "seen" | "todo";
+type Sort = { key: SortKey; dir: "asc" | "desc" } | null;
+
+const SORT_LABEL: Record<SortKey, string> = {
+  name: "Enhet", type: "Typ", status: "Status", profile: "Profil", seen: "Senast kontakt", todo: "Att göra",
+};
+const SORT_STORE = "publiadmin.computers.sort";
+const SEVERITY: Record<Health, number> = { offline: 0, warning: 1, ok: 2 };
+const collator = new Intl.Collator("sv", { numeric: true, sensitivity: "base" });
+
+/** Ascending order per column; empty values (no profile, never seen) always last */
+function compare(key: SortKey, a: ComputerRow, b: ComputerRow): number {
+  const text = (x: string | null, y: string | null) => (x && y ? collator.compare(x, y) : x ? -1 : y ? 1 : 0);
+  switch (key) {
+    case "name": return collator.compare(a.name, b.name);
+    case "type": return collator.compare(TYPE[a.platform], TYPE[b.platform]);
+    case "status": return SEVERITY[a.health] - SEVERITY[b.health];
+    case "profile": return text(a.profile, b.profile);
+    // Ascending = most recent contact first
+    case "seen": return a.seenAt != null && b.seenAt != null ? b.seenAt - a.seenAt : a.seenAt != null ? -1 : b.seenAt != null ? 1 : 0;
+    // Ascending = most to do first
+    case "todo": return (b.problems.length + (b.configState === "current" ? 0 : 1)) - (a.problems.length + (a.configState === "current" ? 0 : 1));
+  }
+}
+
+function sortRows(rows: ComputerRow[], sort: Sort): ComputerRow[] {
+  if (!sort) return rows;
+  const empty = (r: ComputerRow) => (sort.key === "profile" ? !r.profile : sort.key === "seen" ? r.seenAt == null : false);
+  return rows
+    .map((r, i) => ({ r, i }))
+    .sort((x, y) => {
+      // Empty values stay last in both directions
+      if (empty(x.r) !== empty(y.r)) return empty(x.r) ? 1 : -1;
+      const c = compare(sort.key, x.r, y.r);
+      return (sort.dir === "asc" ? c : -c) || x.i - y.i; // ties keep the server's order
+    })
+    .map((x) => x.r);
+}
+
+function SortHeader({ k, sort, onSort, className = "" }: { k: SortKey; sort: Sort; onSort: (k: SortKey) => void; className?: string }) {
+  const active = sort?.key === k;
+  return (
+    <th
+      aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
+      className={`border-b border-line px-2 py-1.5 ${className}`}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(k)}
+        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1.5 uppercase tracking-wide hover:bg-[#f0f3f7] ${active ? "text-kth-blue" : ""}`}
+      >
+        {SORT_LABEL[k]}
+        <span aria-hidden="true" className={`text-[10px] ${active ? "" : "opacity-30"}`}>
+          {active ? (sort.dir === "asc" ? "▲" : "▼") : "↕"}
+        </span>
+      </button>
+    </th>
+  );
+}
 
 const REFRESH_MS = 30_000;
 
@@ -56,6 +119,31 @@ export function ComputerList({ rows, renderedAt }: { rows: ComputerRow[]; render
   const [profile, setProfile] = useState("");
   const [platform, setPlatform] = useState<Platform | "">("");
   const [paused, setPaused] = useState(false);
+  const [sort, setSort] = useState<Sort>(null);
+
+  // The chosen sorting is remembered in this browser
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SORT_STORE) ?? "null") as Sort;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- read once after hydration
+      if (saved && saved.key in SORT_LABEL && (saved.dir === "asc" || saved.dir === "desc")) setSort(saved);
+    } catch {}
+  }, []);
+
+  function changeSort(next: Sort) {
+    setSort(next);
+    try {
+      if (next) localStorage.setItem(SORT_STORE, JSON.stringify(next));
+      else localStorage.removeItem(SORT_STORE);
+    } catch {}
+  }
+
+  // Click: ascending → descending → back to the default order
+  function onSort(key: SortKey) {
+    if (sort?.key !== key) changeSort({ key, dir: "asc" });
+    else if (sort.dir === "asc") changeSort({ key, dir: "desc" });
+    else changeSort(null);
+  }
 
   useEffect(() => {
     if (paused) return;
@@ -74,7 +162,7 @@ export function ComputerList({ rows, renderedAt }: { rows: ComputerRow[]; render
   const platforms = PLATFORMS.filter((p) => rows.some((r) => r.platform === p));
 
   const needle = q.trim().toLowerCase();
-  const shown = rows.filter(
+  const filtered = rows.filter(
     (r) =>
       (filter === "all" ||
         (filter === "action" && r.health !== "ok") ||
@@ -84,6 +172,7 @@ export function ComputerList({ rows, renderedAt }: { rows: ComputerRow[]; render
       (!platform || r.platform === platform) &&
       (!needle || `${r.name} ${r.panelName ?? ""} ${r.host} ${r.profile ?? ""}`.toLowerCase().includes(needle))
   );
+  const shown = sortRows(filtered, sort);
 
   const filters: { id: Filter; label: string }[] = [
     { id: "all", label: "Alla" },
@@ -136,6 +225,26 @@ export function ComputerList({ rows, renderedAt }: { rows: ComputerRow[]; render
             </button>
           ))}
         </div>
+
+        {/* Phones have no column headers: sorting as a menu */}
+        <label htmlFor="sort" className="sr-only">Sortera</label>
+        <select
+          id="sort"
+          value={sort ? `${sort.key}:${sort.dir}` : ""}
+          onChange={(e) => {
+            const [key, dir] = e.target.value.split(":") as [SortKey, "asc" | "desc"];
+            changeSort(e.target.value ? { key, dir } : null);
+          }}
+          className="h-[38px] rounded-lg border border-field bg-white px-2.5 text-sm md:hidden"
+        >
+          <option value="">Behöver åtgärd först</option>
+          <option value="name:asc">Namn A–Ö</option>
+          <option value="name:desc">Namn Ö–A</option>
+          <option value="seen:asc">Senast kontakt, nyast först</option>
+          <option value="seen:desc">Senast kontakt, äldst först</option>
+          <option value="profile:asc">Profil A–Ö</option>
+          <option value="type:asc">Typ</option>
+        </select>
 
         {platforms.length > 1 && (
           <>
@@ -204,13 +313,13 @@ export function ComputerList({ rows, renderedAt }: { rows: ComputerRow[]; render
           <div className="hidden overflow-hidden rounded-xl border border-line bg-white shadow-sm md:block">
             <table className="w-full border-collapse text-sm">
               <thead>
-                <tr className="text-left text-xs font-extrabold uppercase tracking-wide text-kth-navy">
-                  <th className="w-[26%] border-b border-line px-4 py-3">Enhet</th>
-                  <th className="border-b border-line px-4 py-3">Typ</th>
-                  <th className="w-[14%] border-b border-line px-4 py-3">Status</th>
-                  <th className="w-[14%] border-b border-line px-4 py-3">Profil</th>
-                  <th className="w-[14%] border-b border-line px-4 py-3">Senast kontakt</th>
-                  <th className="border-b border-line px-4 py-3">Att göra</th>
+                <tr className="text-left text-xs font-extrabold text-kth-navy">
+                  <SortHeader k="name" sort={sort} onSort={onSort} className="w-[26%]" />
+                  <SortHeader k="type" sort={sort} onSort={onSort} />
+                  <SortHeader k="status" sort={sort} onSort={onSort} className="w-[14%]" />
+                  <SortHeader k="profile" sort={sort} onSort={onSort} className="w-[14%]" />
+                  <SortHeader k="seen" sort={sort} onSort={onSort} className="w-[14%]" />
+                  <SortHeader k="todo" sort={sort} onSort={onSort} />
                 </tr>
               </thead>
               <tbody>

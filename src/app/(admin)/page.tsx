@@ -39,6 +39,7 @@ export default async function ComputersPage() {
     health: c.evaluation.health,
     // Offline shows the exact time ("i fredags kl 11.32"); otherwise "för 2 min sedan".
     seen: c.status ? (c.evaluation.health === "offline" ? formatWhen(c.lastSeenAt, now) : formatAgo(c.lastSeenAt, now)) : "aldrig",
+    seenAt: c.status ? c.lastSeenAt.getTime() : null,
     problems: c.evaluation.problems.map((p) => p.text),
     configState: c.configState,
   }));
@@ -49,7 +50,7 @@ export default async function ComputersPage() {
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Enheter"
-        lead={`${rows.length} ${rows.length === 1 ? "enhet" : "enheter"}${rows.length ? `: ${countText(rows)}` : ""}. De som behöver åtgärdas visas först.`}
+        lead={`${rows.length} ${rows.length === 1 ? "enhet" : "enheter"}${rows.length ? `: ${countText(rows)}` : ""}. De som behöver åtgärdas visas först; klicka på en kolumnrubrik för att sortera.`}
         actions={atLeast(role, "it") && <AddComputer profiles={profiles} />}
       />
       <ComputerList rows={rows} renderedAt={renderedAt} />
