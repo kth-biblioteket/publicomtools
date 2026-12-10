@@ -37,12 +37,14 @@ export const heartbeatSchema = z.object({
    */
   pendingAction: z
     .object({
-      mode: z.enum(["reload", "reboot"]),
+      mode: z.enum(["reload", "reboot", "shutdown"]),
       since: z.string().max(40),
       reason: z.string().max(40).optional(),
       idleSeconds: z.number().int().min(0).optional(),
     })
-    .optional(),
+    .optional()
+    // An unknown mode from newer code drops only this field, not the whole report
+    .catch(undefined),
 
   // Android (PubLiKiosk) and Tizen (PubLiPlayer, the same fields except battery, kiosk lock and visits)
   platform: z.enum(["linux", "android", "tizen"]).optional(),

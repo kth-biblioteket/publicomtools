@@ -1,12 +1,12 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { heartbeatSchema, type HeartbeatStatus } from "@/lib/heartbeat";
-import { evaluate, type Evaluation } from "@/lib/status";
+import { evaluate, formatWhen, type Evaluation } from "@/lib/status";
 import { securityTotals, type SecurityTotals } from "@/lib/security";
 import { getProfileLabels } from "@/lib/profiles";
 import { displayName } from "@/lib/names";
 import { asValues, mergeLayers, type ConfigValues } from "@/lib/config";
-import { rebootPending, reloadPending } from "@/lib/reload";
+import { rebootPending, reloadPending, shutdownPending } from "@/lib/reload";
 import { asPlatform, baseName, baseTargetPlatform, PLATFORMS, type Platform } from "@/lib/platforms";
 
 /**
@@ -46,6 +46,10 @@ export type ComputerView = {
   reloadRequestedAt: Date | null;
   /** "Starta om datorn" requested and the computer hasn't booted since */
   rebootRequestedAt: Date | null;
+  /** "Stäng av datorn" requested and not yet handed to the computer */
+  shutdownRequestedAt: Date | null;
+  /** Handed to the computer at this time, and it hasn't been turned on again since */
+  shutdownSentAt: Date | null;
   /** Settings version the session runs (reported by newer computers), and the one it should run */
   runningVersion: string | null;
   expectedVersion: string | null;
@@ -70,7 +74,12 @@ type ComputerRow = {
   overrides?: unknown;
   reloadRequestedAt?: Date | null;
   rebootRequestedAt?: Date | null;
+  shutdownRequestedAt?: Date | null;
+  shutdownSentAt?: Date | null;
 };
+
+/** The computer waits up to 8 hours for nobody to use it before it switches off */
+const SHUTDOWN_WAIT_MS = 9 * 60 * 60 * 1000;
 
 /** When each layer last had a saved change: each platform's base, and every profile by name. */
 export type LayerTimes = {
@@ -143,7 +152,7 @@ export function toView(computer: ComputerRow, times?: LayerTimes, now = new Date
   const parsed = heartbeatSchema.safeParse(computer.status);
   const status = parsed.success ? parsed.data : null;
   const platform = asPlatform(computer.platform);
-  const evaluation: Evaluation = status
+  let evaluation: Evaluation = status
     ? evaluate(computer.lastSeenAt, status, now, security)
     : {
         health: "warning",
@@ -163,6 +172,21 @@ export function toView(computer: ComputerRow, times?: LayerTimes, now = new Date
               : { text: "Datorn har inte rapporterat någon status än", hint: "Den visas när den skickat sin första statusrapport." },
         ],
       };
+  // Switched off from the admin: say so instead of the "no contact" alarm
+  // (a computer that kept reporting long after it got the order runs older code and ignored it)
+  const sent = computer.shutdownSentAt ?? null;
+  const sentAt = sent && computer.lastSeenAt.getTime() - sent.getTime() <= SHUTDOWN_WAIT_MS ? sent : null;
+  if (sentAt && evaluation.health === "offline")
+    evaluation = {
+      health: "offline",
+      problems: [
+        {
+          text: `Avstängd från PubLiAdmin ${formatWhen(sentAt, now)}`,
+          hint: "Datorn kan inte startas på distans. Slå på den med strömknappen (eller Wake-on-LAN om det är påslaget).",
+          detail: `shutdown skickad ${sentAt.toISOString()}, senaste heartbeat ${computer.lastSeenAt.toISOString()}`,
+        },
+      ],
+    };
   const secondsSinceSeen = (now.getTime() - computer.lastSeenAt.getTime()) / 1000;
   const state = configState(computer, times, status?.configVersion);
   return {
@@ -189,6 +213,8 @@ export function toView(computer: ComputerRow, times?: LayerTimes, now = new Date
     reloadRequestedAt: reloadPending(computer, now, status?.configVersion ? state === "current" : undefined)
       ? computer.reloadRequestedAt ?? null
       : null,
+    shutdownRequestedAt: shutdownPending(computer, now) ? computer.shutdownRequestedAt ?? null : null,
+    shutdownSentAt: sentAt,
     rebootRequestedAt: rebootPending(computer, status ? new Date(computer.lastSeenAt.getTime() - status.uptimeSeconds * 1000) : null, now)
       ? computer.rebootRequestedAt ?? null
       : null,

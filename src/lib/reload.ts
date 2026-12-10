@@ -35,6 +35,16 @@ export function rebootPending(
   return !bootedAt || bootedAt <= at;
 }
 
+/**
+ * "Stäng av datorn": handed to the computer once (the heartbeat clears it), and not at all if it
+ * has waited more than a day, so a computer that was off for days isn't switched off when it is
+ * turned on again.
+ */
+export function shutdownPending(c: { shutdownRequestedAt?: Date | null }, now = new Date()): boolean {
+  const at = c.shutdownRequestedAt;
+  return !!at && now.getTime() - at.getTime() <= RELOAD_EXPIRES_MS;
+}
+
 /** "Ta skärmdump": until a screenshot newer than the request has arrived; expires after a day. */
 export function screenshotPending(c: { screenshotRequestedAt?: Date | null }, takenAt: Date | null, now = new Date()): boolean {
   const at = c.screenshotRequestedAt;

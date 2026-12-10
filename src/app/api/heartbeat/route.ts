@@ -4,7 +4,7 @@ import { authenticateDevice, mayActFor } from "@/lib/device-auth";
 import { heartbeatSchema, HEARTBEAT_RETENTION_DAYS, plausibleVisits, USAGE_RETENTION_DAYS } from "@/lib/heartbeat";
 import { heartbeatInterval } from "@/lib/status";
 import { swedishDay } from "@/lib/stats";
-import { rebootPending, reloadPending, RELOAD_EXPIRES_MS, screenshotPending } from "@/lib/reload";
+import { rebootPending, reloadPending, RELOAD_EXPIRES_MS, screenshotPending, shutdownPending } from "@/lib/reload";
 import { loadLayers, mergeLayers } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
@@ -59,6 +59,8 @@ export const POST = withCors(async function post(request: Request) {
       reloadRequestedAt: true,
       configFetchedAt: true,
       rebootRequestedAt: true,
+      shutdownRequestedAt: true,
+      shutdownSentAt: true,
       screenshotRequestedAt: true,
       pinUnlockRequestedAt: true,
       screenshot: { select: { takenAt: true } },
@@ -130,7 +132,26 @@ export const POST = withCors(async function post(request: Request) {
     applied = layers ? mergeLayers(layers).PUBLICOM_CONFIG_VERSION.value === status.configVersion : undefined;
   }
   const reloadOpen = existing ? reloadPending(existing, now, applied) : false;
-  const reload = !reboot && reloadOpen;
+
+  // "Stäng av datorn": handed over once and cleared at once, in the same update, so two reports
+  // can't both get it and a computer that is turned on again isn't switched off again. It wins
+  // over reboot and reload (the computer runs only one of them).
+  let shutdown = false;
+  const shutdownAt = existing?.shutdownRequestedAt;
+  if (shutdownAt) {
+    const { count } = await db.computer.updateMany({
+      where: { host: status.host, shutdownRequestedAt: shutdownAt },
+      data: shutdownPending(existing, now)
+        ? { shutdownRequestedAt: null, shutdownRequestedBy: null, shutdownSentAt: now }
+        : { shutdownRequestedAt: null, shutdownRequestedBy: null },
+    });
+    shutdown = count > 0 && shutdownPending(existing, now);
+  }
+  // Turned on again after a shutdown from the admin: no longer "avstängd"
+  if (!shutdown && existing?.shutdownSentAt && bootedAt > existing.shutdownSentAt)
+    await db.computer.updateMany({ where: { host: status.host, shutdownSentAt: existing.shutdownSentAt }, data: { shutdownSentAt: null } });
+
+  const reload = !reboot && !shutdown && reloadOpen;
 
   // A request that is done (or expired) is cleared, so the admin can ask again after the next
   // change and a later change doesn't revive an old request. Only if nobody asked again meanwhile.
@@ -158,7 +179,7 @@ export const POST = withCors(async function post(request: Request) {
   }
 
   // visitsAck: the visits are stored (or were duplicates), the device may forget them
-  return Response.json({ ok: true, reload, reboot, screenshot, pinUnlock, visitsAck: reportedVisits !== undefined });
+  return Response.json({ ok: true, reload, reboot: reboot && !shutdown, shutdown, screenshot, pinUnlock, visitsAck: reportedVisits !== undefined });
 });
 
 export const OPTIONS = corsPreflight;

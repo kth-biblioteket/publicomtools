@@ -197,7 +197,7 @@ const clockOf = (iso: string) => {
  * Why a requested reload or reboot hasn't happened yet, as the computer reported it in its latest
  * status (pendingAction); null when it doesn't say (older versions, or it isn't waiting).
  */
-export function waitingText(status: Pick<HeartbeatStatus, "pendingAction"> | null | undefined, mode: "reload" | "reboot"): string | null {
+export function waitingText(status: Pick<HeartbeatStatus, "pendingAction"> | null | undefined, mode: "reload" | "reboot" | "shutdown"): string | null {
   const p = status?.pendingAction;
   if (!p || p.mode !== mode) return null;
   const since = clockOf(p.since);

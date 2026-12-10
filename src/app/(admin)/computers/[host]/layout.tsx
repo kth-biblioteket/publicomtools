@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { RenameComputer } from "./rename-computer";
 import { ReloadButton } from "./reload-button";
 import { RebootButton } from "./reboot-button";
+import { ShutdownButton } from "./shutdown-button";
 
 /** "11.35" */
 function clock(d: Date) {
@@ -24,6 +25,7 @@ export default async function ComputerLayout({ params, children }: LayoutProps<"
   if (!c) notFound();
 
   const base = `/computers/${host}`;
+  const shuttingDown = !!(c.shutdownRequestedAt || c.shutdownSentAt);
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
@@ -68,7 +70,7 @@ export default async function ComputerLayout({ params, children }: LayoutProps<"
           )}
           {/* Datorer med gamla configfiler, eller som inte är installerade, kör inte koden som kan starta om.
               En Tizen-skärm kan inte startas om utifrån (det kräver Samsungs partnercertifikat). */}
-          {atLeast(role, "redaktor") && (c.configState === "current" || c.configState === "pending") && !c.reloadRequestedAt && c.platform !== "tizen" && (
+          {atLeast(role, "redaktor") && (c.configState === "current" || c.configState === "pending") && !c.reloadRequestedAt && c.platform !== "tizen" && !shuttingDown && (
             <RebootButton
               host={c.host}
               name={c.name}
@@ -77,6 +79,21 @@ export default async function ComputerLayout({ params, children }: LayoutProps<"
               waiting={waitingText(c.status, "reboot")}
             />
           )}
+          {/* "Stäng av datorn": bara IT, bara Linux-datorer som kör koden från admin */}
+          {atLeast(role, "it") && c.platform === "linux" && (c.configState === "current" || c.configState === "pending" || shuttingDown) &&
+            (c.shutdownSentAt && c.evaluation.health === "offline" ? (
+              <Chip>Avstängd från PubLiAdmin</Chip>
+            ) : (
+              <ShutdownButton
+                host={c.host}
+                name={c.name}
+                requestedAt={c.shutdownRequestedAt ? clock(c.shutdownRequestedAt) : null}
+                sentAt={c.shutdownSentAt ? clock(c.shutdownSentAt) : null}
+                within={formatWithin(heartbeatInterval(c.status))}
+                waiting={waitingText(c.status, "shutdown")}
+                sign={c.status?.computerType === "signage"}
+              />
+            ))}
           {c.configState === "legacy" && <Chip>Gamla configfiler</Chip>}
           {c.configState === "new" && <Chip tone="draft">{c.platform !== "linux" ? "Väntar på inskrivning" : "Väntar på installation"}</Chip>}
         </div>

@@ -49,6 +49,14 @@ model Computer {
   /// booted after this time (boot time = heartbeat time - uptime); then cleared.
   rebootRequestedAt DateTime?
   rebootRequestedBy String?
+  /// "Stäng av datorn" (IT only): the next heartbeat answers shutdown=true ONCE, and the request
+  /// is cleared right away (a computer that is off never reports a boot, so a lingering request
+  /// would switch it off again as soon as someone turns it on). Expires after a day if undelivered.
+  shutdownRequestedAt DateTime?
+  shutdownRequestedBy String?
+  /// When the shutdown was handed to the computer, so the admin shows "avstängd från PubLiAdmin"
+  /// instead of an alarm while it is off. Cleared when the computer has booted after it.
+  shutdownSentAt      DateTime?
 
   /// Android: SHA-256 of the device's own token (POST /api/device/enroll). Linux computers use
   /// the shared PUBLICOM_DEVICE_TOKEN.
