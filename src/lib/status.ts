@@ -1,4 +1,14 @@
 import type { HeartbeatStatus } from "@/lib/heartbeat";
+import type { SecurityTotals } from "@/lib/security";
+
+/** Login attempts (heartbeat field security) are summed over this many hours, see src/lib/security.ts */
+export const SECURITY_WINDOW_HOURS = 24;
+/** Failed SSH logins per day before the computer is flagged. On KTH's network a kiosk sees almost
+ * none; a few are typos, dozens are someone guessing passwords. */
+export const SSH_FAILED_LIMIT = 20;
+/** Failed su attempts per day before the computer is flagged. Nobody should use su on a guest
+ * computer, so even a few mean someone tries the admin password. */
+export const SU_FAILED_LIMIT = 3;
 
 /**
  * Minutes between a computer's heartbeats: 5, or HEARTBEAT_INTERVAL as the computer reports it
@@ -31,7 +41,7 @@ export type Problem = { text: string; hint: string; detail?: string };
 export type Evaluation = { health: Health; problems: Problem[] };
 
 /** Decides the colour shown on the status page, with the reasons in Swedish. */
-export function evaluate(lastSeenAt: Date, status: HeartbeatStatus, now = new Date()): Evaluation {
+export function evaluate(lastSeenAt: Date, status: HeartbeatStatus, now = new Date(), security?: SecurityTotals): Evaluation {
   const sinceMs = now.getTime() - lastSeenAt.getTime();
   if (sinceMs > MISSED_HEARTBEATS * heartbeatInterval(status) * 60 * 1000) {
     return {
@@ -105,6 +115,28 @@ export function evaluate(lastSeenAt: Date, status: HeartbeatStatus, now = new Da
       hint: "Starta om datorn när ingen använder den, med Starta om datorn ovan. Annars startar den om av sig själv kl 03.30.",
       detail: "reboot-required",
     });
+  }
+  // Login attempts over the last day (publicom 2026-12): signs that someone tries to get in
+  if (security) {
+    const per = `senaste ${SECURITY_WINDOW_HOURS} timmarna`;
+    if (security.sshFailed >= SSH_FAILED_LIMIT)
+      problems.push({
+        text: `${security.sshFailed} misslyckade SSH-inloggningar ${per}`,
+        hint: "Någon kan försöka gissa lösenord för att ta sig in i datorn. Kontakta IT, som kan se vilka adresser försöken kommer från (journalctl -u ssh på datorn).",
+        detail: `gräns ${SSH_FAILED_LIMIT} per dygn, senaste rapporten ${status.security?.sshFailed ?? 0}`,
+      });
+    if (security.suFailed >= SU_FAILED_LIMIT)
+      problems.push({
+        text: `${security.suFailed} misslyckade su-försök ${per}`,
+        hint: "Någon har provat administratörslösenordet på datorn, vid tangentbordet eller via SSH. Kontakta IT.",
+        detail: `gräns ${SU_FAILED_LIMIT} per dygn, senaste rapporten ${status.security?.suFailed ?? 0}`,
+      });
+    if (security.untrusted.length)
+      problems.push({
+        text: security.untrusted.length === 1 ? "SSH-inloggning från en okänd adress" : `SSH-inloggningar från ${security.untrusted.length} okända adresser`,
+        hint: "Någon har loggat in med SSH från en adress utanför KTH:s nät. Kontrollera med IT om det var någon av dem; annars ska lösenordet för kontot bytas och IT-säkerhet kontaktas.",
+        detail: security.untrusted.join(", "),
+      });
   }
   return { health: problems.length > 0 ? "warning" : "ok", problems };
 }

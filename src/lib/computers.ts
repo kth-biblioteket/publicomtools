@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { heartbeatSchema, type HeartbeatStatus } from "@/lib/heartbeat";
 import { evaluate, type Evaluation } from "@/lib/status";
+import { securityTotals, type SecurityTotals } from "@/lib/security";
 import { getProfileLabels } from "@/lib/profiles";
 import { displayName } from "@/lib/names";
 import { asValues, mergeLayers, type ConfigValues } from "@/lib/config";
@@ -37,6 +38,8 @@ export type ComputerView = {
   status: HeartbeatStatus | null;
   evaluation: Evaluation;
   secondsSinceSeen: number;
+  /** Login attempts over the last day (Linux, publicom 2026-12); null if no report carried them */
+  security: SecurityTotals | null;
   configState: ConfigState;
   configFetchedAt: Date | null;
   /** "Hämta nya inställningar nu" requested and not done yet */
@@ -136,12 +139,12 @@ function configState(c: ComputerRow, times: LayerTimes | undefined, running: str
 
 /** Stored payloads are re-validated on read, so a malformed row shows up as
  * a warning instead of breaking the page. */
-export function toView(computer: ComputerRow, times?: LayerTimes, now = new Date()): ComputerView {
+export function toView(computer: ComputerRow, times?: LayerTimes, now = new Date(), security?: SecurityTotals): ComputerView {
   const parsed = heartbeatSchema.safeParse(computer.status);
   const status = parsed.success ? parsed.data : null;
   const platform = asPlatform(computer.platform);
   const evaluation: Evaluation = status
-    ? evaluate(computer.lastSeenAt, status, now)
+    ? evaluate(computer.lastSeenAt, status, now, security)
     : {
         health: "warning",
         problems: [
@@ -178,6 +181,7 @@ export function toView(computer: ComputerRow, times?: LayerTimes, now = new Date
     status,
     evaluation,
     secondsSinceSeen,
+    security: security ?? null,
     configState: state,
     runningVersion: status?.configVersion ?? null,
     expectedVersion: expectedVersion(computer, times),
@@ -192,13 +196,14 @@ export function toView(computer: ComputerRow, times?: LayerTimes, now = new Date
 }
 
 export async function listComputers(): Promise<ComputerView[]> {
-  const [rows, times] = await Promise.all([db.computer.findMany({ orderBy: { host: "asc" } }), getLayerTimes()]);
+  const [rows, times, security] = await Promise.all([db.computer.findMany({ orderBy: { host: "asc" } }), getLayerTimes(), securityTotals()]);
+  const now = new Date();
   return rows
-    .map((row) => toView(row, times))
+    .map((row) => toView(row, times, now, security.get(row.host)))
     .sort((a, b) => SEVERITY[a.evaluation.health] - SEVERITY[b.evaluation.health] || a.host.localeCompare(b.host));
 }
 
 export async function getComputerView(host: string): Promise<ComputerView | null> {
-  const [row, times] = await Promise.all([db.computer.findUnique({ where: { host } }), getLayerTimes()]);
-  return row ? toView(row, times) : null;
+  const [row, times, security] = await Promise.all([db.computer.findUnique({ where: { host } }), getLayerTimes(), securityTotals(host)]);
+  return row ? toView(row, times, new Date(), security.get(host)) : null;
 }

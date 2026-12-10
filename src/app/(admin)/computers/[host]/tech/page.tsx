@@ -5,7 +5,15 @@ import { db } from "@/lib/db";
 import { getComputerView } from "@/lib/computers";
 import { loadLayers, mergeLayers, type ConfigSource } from "@/lib/config";
 import { heartbeatSchema } from "@/lib/heartbeat";
-import { formatDuration, formatInterval, formatTime, heartbeatInterval } from "@/lib/status";
+import {
+  formatDuration,
+  formatInterval,
+  formatTime,
+  heartbeatInterval,
+  SECURITY_WINDOW_HOURS,
+  SSH_FAILED_LIMIT,
+  SU_FAILED_LIMIT,
+} from "@/lib/status";
 import { DeleteComputer } from "./delete-computer";
 import { Enrollment } from "./enrollment";
 
@@ -79,6 +87,41 @@ export default async function ComputerTechPage({ params }: PageProps<"/computers
     ...(c.platform === "linux" ? ([["Kraschade tjänster", s && s.failedUnits.length ? s.failedUnits.join(", ") : "–"]] as [string, React.ReactNode][]) : []),
     ...(s?.memTotalMb !== undefined || s?.memAvailMb !== undefined
       ? ([["Minne", memoryText(s)]] as [string, React.ReactNode][])
+      : []),
+    // Inloggningsförsök (publicom 2026-12): senaste rapporten och summan senaste dygnet
+    ...(c.platform === "linux"
+      ? ([
+          [
+            "Inloggningsförsök",
+            s?.security ? (
+              <>
+                Senaste rapporten ({formatDuration(s.security.windowSeconds)}): {s.security.sshFailed} misslyckade SSH, {s.security.suFailed} su
+                {c.security && (
+                  <div className={c.security.sshFailed >= SSH_FAILED_LIMIT || c.security.suFailed >= SU_FAILED_LIMIT ? "font-bold text-warn-ink" : ""}>
+                    Senaste {SECURITY_WINDOW_HOURS} h: {c.security.sshFailed} SSH, {c.security.suFailed} su (varning vid {SSH_FAILED_LIMIT} / {SU_FAILED_LIMIT})
+                  </div>
+                )}
+              </>
+            ) : (
+              "rapporteras inte (äldre kod)"
+            ),
+          ],
+          [
+            "SSH-inloggningar",
+            c.security?.logins.length ? (
+              c.security.logins.map((l) => (
+                <div key={l} className={c.security!.untrusted.includes(l) ? "font-bold text-warn-ink" : ""}>
+                  {l}
+                  {c.security!.untrusted.includes(l) && <span className="font-sans"> · utanför KTH:s nät</span>}
+                </div>
+              ))
+            ) : s?.security ? (
+              `inga senaste ${SECURITY_WINDOW_HOURS} h`
+            ) : (
+              "–"
+            ),
+          ],
+        ] as [string, React.ReactNode][])
       : []),
     ...(c.platform === "linux" || s?.diskFreePercent !== undefined
       ? ([["Ledig disk", s?.diskFreePercent !== undefined ? `${s.diskFreePercent} %` : "–"]] as [string, React.ReactNode][])

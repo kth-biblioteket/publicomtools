@@ -74,6 +74,22 @@ export const heartbeatSchema = z.object({
   appPssMb: z.number().int().min(0).max(1_000_000).optional(),
 
   /**
+   * publicom 2026-12 (Linux): login attempts since the previous successful report, read from the
+   * journal on the computer. windowSeconds = the period counted (at most a day), sshFailed/suFailed
+   * = failed SSH logins and su attempts in it, sshLogins = successful SSH logins as "user@address"
+   * (at most 10). A malformed field is dropped instead of rejecting the whole report.
+   */
+  security: z
+    .object({
+      windowSeconds: z.number().int().min(1).max(86_400),
+      sshFailed: z.number().int().min(0).max(100_000),
+      suFailed: z.number().int().min(0).max(100_000),
+      sshLogins: z.array(z.string().max(200)).max(10).default([]),
+    })
+    .optional()
+    .catch(undefined),
+
+  /**
    * Visits that ended since the last acknowledged heartbeat (epoch seconds). The device keeps them
    * until the answer has visitsAck=true; duplicates are ignored (host + start is unique).
    */
