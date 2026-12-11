@@ -25,7 +25,10 @@ export default async function ComputerLayout({ params, children }: LayoutProps<"
   if (!c) notFound();
 
   const base = `/computers/${host}`;
-  const shuttingDown = !!(c.shutdownRequestedAt || c.shutdownSentAt);
+  const shuttingDown = !!(c.shutdownRequestedAt || c.shutdownSentAt || c.stopping);
+  // Switched off: from the admin (and no longer reporting), or as the computer said in its last report
+  const fromAdmin = !!c.shutdownSentAt && c.evaluation.health === "offline";
+  const off = fromAdmin || c.stopping === "shutdown";
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
@@ -60,12 +63,12 @@ export default async function ComputerLayout({ params, children }: LayoutProps<"
           {c.configState === "pending" && (
             <>
               <Chip tone="draft">Väntar på omstart</Chip>
-              <ReloadButton
+              {!c.stopping && <ReloadButton
                 host={c.host}
                 requestedAt={c.reloadRequestedAt ? clock(c.reloadRequestedAt) : null}
                 within={formatWithin(heartbeatInterval(c.status))}
                 waiting={waitingText(c.status, "reload")}
-              />
+              />}
             </>
           )}
           {/* Datorer med gamla configfiler, eller som inte är installerade, kör inte koden som kan starta om.
@@ -79,11 +82,14 @@ export default async function ComputerLayout({ params, children }: LayoutProps<"
               waiting={waitingText(c.status, "reboot")}
             />
           )}
+          {off ? (
+            <Chip>{fromAdmin ? "Avstängd från PubLiAdmin" : "Avstängd"}</Chip>
+          ) : (
+            c.stopping === "reboot" && c.evaluation.health !== "offline" && <Chip tone="draft">Startar om</Chip>
+          )}
           {/* "Stäng av datorn": bara IT, bara Linux-datorer som kör koden från admin */}
           {atLeast(role, "it") && c.platform === "linux" && (c.configState === "current" || c.configState === "pending" || shuttingDown) &&
-            (c.shutdownSentAt && c.evaluation.health === "offline" ? (
-              <Chip>Avstängd från PubLiAdmin</Chip>
-            ) : (
+            !off && c.stopping !== "reboot" && (
               <ShutdownButton
                 host={c.host}
                 name={c.name}
@@ -93,7 +99,7 @@ export default async function ComputerLayout({ params, children }: LayoutProps<"
                 waiting={waitingText(c.status, "shutdown")}
                 sign={c.status?.computerType === "signage"}
               />
-            ))}
+            )}
           {c.configState === "legacy" && <Chip>Gamla configfiler</Chip>}
           {c.configState === "new" && <Chip tone="draft">{c.platform !== "linux" ? "Väntar på inskrivning" : "Väntar på installation"}</Chip>}
         </div>

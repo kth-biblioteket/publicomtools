@@ -50,6 +50,8 @@ export type ComputerView = {
   shutdownRequestedAt: Date | null;
   /** Handed to the computer at this time, and it hasn't been turned on again since */
   shutdownSentAt: Date | null;
+  /** The last report said the computer was switching off or restarting */
+  stopping: "shutdown" | "reboot" | null;
   /** Settings version the session runs (reported by newer computers), and the one it should run */
   runningVersion: string | null;
   expectedVersion: string | null;
@@ -80,6 +82,8 @@ type ComputerRow = {
 
 /** The computer waits up to 8 hours for nobody to use it before it switches off */
 const SHUTDOWN_WAIT_MS = 9 * 60 * 60 * 1000;
+/** A restart that takes longer than this is shown as no contact */
+const REBOOT_GRACE_MS = 10 * 60 * 1000;
 
 /** When each layer last had a saved change: each platform's base, and every profile by name. */
 export type LayerTimes = {
@@ -176,17 +180,40 @@ export function toView(computer: ComputerRow, times?: LayerTimes, now = new Date
   // (a computer that kept reporting long after it got the order runs older code and ignored it)
   const sent = computer.shutdownSentAt ?? null;
   const sentAt = sent && computer.lastSeenAt.getTime() - sent.getTime() <= SHUTDOWN_WAIT_MS ? sent : null;
-  if (sentAt && evaluation.health === "offline")
+  // The computer said in its last report that it is switching off or restarting (publicom
+  // 2026-12): shown at once instead of after three missed reports; cleared by the next report
+  const stopping = status?.stopping ?? null;
+  const stoppedAt = computer.lastSeenAt;
+  if (stopping === "reboot") {
+    const late = now.getTime() - stoppedAt.getTime() > REBOOT_GRACE_MS;
+    evaluation = late
+      ? {
+          health: "offline",
+          problems: [
+            {
+              text: `Har inte startat igen efter omstarten ${formatWhen(stoppedAt, now)}`,
+              hint: "Datorn startar normalt om på någon minut. Kontrollera på plats att den är påslagen och att nätverkskabeln sitter i.",
+              detail: `stopping=reboot ${stoppedAt.toISOString()}`,
+            },
+          ],
+        }
+      : {
+          health: "warning",
+          problems: [{ text: `Startar om sedan ${formatWhen(stoppedAt, now)}`, hint: "Datorn syns som vanligt igen när den rapporterat efter starten.", detail: `stopping=reboot ${stoppedAt.toISOString()}` }],
+        };
+  } else if (stopping === "shutdown" || (sentAt && evaluation.health === "offline")) {
+    const at = sentAt ?? stoppedAt;
     evaluation = {
       health: "offline",
       problems: [
         {
-          text: `Avstängd från PubLiAdmin ${formatWhen(sentAt, now)}`,
+          text: `${sentAt ? "Avstängd från PubLiAdmin" : "Avstängd"} ${formatWhen(at, now)}`,
           hint: "Datorn kan inte startas på distans. Slå på den med strömknappen (eller Wake-on-LAN om det är påslaget).",
-          detail: `shutdown skickad ${sentAt.toISOString()}, senaste heartbeat ${computer.lastSeenAt.toISOString()}`,
+          detail: `${sentAt ? `shutdown skickad ${sentAt.toISOString()}, ` : ""}${stopping ? "stopping=shutdown, " : ""}senaste heartbeat ${stoppedAt.toISOString()}`,
         },
       ],
     };
+  }
   const secondsSinceSeen = (now.getTime() - computer.lastSeenAt.getTime()) / 1000;
   const state = configState(computer, times, status?.configVersion);
   return {
@@ -215,6 +242,7 @@ export function toView(computer: ComputerRow, times?: LayerTimes, now = new Date
       : null,
     shutdownRequestedAt: shutdownPending(computer, now) ? computer.shutdownRequestedAt ?? null : null,
     shutdownSentAt: sentAt,
+    stopping,
     rebootRequestedAt: rebootPending(computer, status ? new Date(computer.lastSeenAt.getTime() - status.uptimeSeconds * 1000) : null, now)
       ? computer.rebootRequestedAt ?? null
       : null,

@@ -121,6 +121,11 @@ export const POST = withCors(async function post(request: Request) {
     await db.deviceDay.deleteMany({ where: { day: { lt: usageCutoff } } });
   }
 
+  // The last report before poweroff/reboot: the computer acts on nothing in the reply, so no
+  // command is handed out (or cleared as handed out) now; they wait for the report after the start
+  if (status.stopping)
+    return Response.json({ ok: true, reload: false, reboot: false, shutdown: false, screenshot: false, pinUnlock: false, visitsAck: reportedVisits !== undefined });
+
   // Commands from the admin, carried out by heartbeat.sh when nobody is using the computer:
   // reboot = "Starta om datorn" (publicom-reboot.service), reload = "Hämta nya inställningar nu"
   // (publicom-reload.service). A reboot also fetches the settings, so it wins.

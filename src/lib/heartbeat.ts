@@ -45,6 +45,12 @@ export const heartbeatSchema = z.object({
     .optional()
     // An unknown mode from newer code drops only this field, not the whole report
     .catch(undefined),
+  /**
+   * The last report before the computer switches off or restarts (publicom 2026-12), sent just
+   * before systemctl poweroff/reboot. Missing in ordinary reports, so the next report after the
+   * start clears it. An unknown value drops only this field.
+   */
+  stopping: z.enum(["shutdown", "reboot"]).optional().catch(undefined),
 
   // Android (PubLiKiosk) and Tizen (PubLiPlayer, the same fields except battery, kiosk lock and visits)
   platform: z.enum(["linux", "android", "tizen"]).optional(),
